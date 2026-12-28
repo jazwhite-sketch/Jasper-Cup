@@ -294,7 +294,7 @@ function draftTeams(){const d=state.draft;return `<div class="teams-grid">${d.te
 function bindDraft(){document.querySelectorAll('[data-team-name]').forEach(el=>el.addEventListener('input',()=>{state.draft.teams.find(t=>t.id===el.dataset.teamName).name=el.value;updateStart();persist()}));document.querySelectorAll('[data-team-group]').forEach(el=>el.onchange=()=>{state.draft.teams.find(t=>t.id===el.dataset.teamGroup).group=Number(el.value);el.closest('.draft-team').classList.remove(...groupColors.map(x=>'theme-'+x.key));el.closest('.draft-team').classList.add('theme-'+groupColors[Number(el.value)].key);updateStart();persist()})}
 function updateStart(){const d=state.draft,error=Cup.configError(d.config,d.teams);$('#config-error').textContent=error;$('#config-error').className=error?'error-box':'';$('#start-tournament').disabled=!!error||d.names!==d.pairedNames;updatePlanning()}
 function shuffleDraft(){const d=state.draft,ps=Cup.parse(d.names),err=Cup.validatePlayers(ps);if(err){$('#names-error').className='error-box';$('#names-error').textContent=err;$('#names').focus();return}if(d.teams.length&&d.pairedNames===d.names&&!confirm('Neue Teams auslosen? Die bisherigen Paarungen und Teamnamen werden ersetzt.'))return;d.teams=Cup.makeTeams(ps,d.config.groups);d.pairedNames=d.names;persist();render();toast('Frisch gemischt. Eure Teams stehen!')}
-function loadDemo(){window.open(location.pathname+'?demo=1#schedule','_blank','noopener')}
+async function loadDemo(){if(!isAdmin()){toast('Bitte zuerst als Admin anmelden.',true);go('setup');return}if(cloudBusy||cloudPending){toast('Bitte zuerst die Synchronisierung abwarten.',true);return}try{const user=await cloudRequest('/auth/v1/user',{},true);if(user.id!==CLOUD.admin)throw Error('Admin-Anmeldung erforderlich.');state=demoTournament(state);DEMO_MODE=true;stage='ko';go('schedule');renderRoute()}catch(e){toast(e.message,true)}}
 function demoTournament(source){
  const d=source?.tournament?structuredClone(source):fresh();
  if(!d.tournament){d.draft.names=['Jasper','Jasmine','Alex','Sam','Lena','Max','Mia','Tom','Nina','Ben','Laura','Paul','Sarah','Felix','Anna','Jonas','Lisa','Tim','Lea','David','Julia','Leon','Marie','Luca'].join('\n');d.draft.config={...Cup.defaults};d.draft.teams=Cup.makeTeams(Cup.parse(d.draft.names),3);d.draft.pairedNames=d.draft.names;d.tournament=Cup.create(d.draft.config,d.draft.teams)}
@@ -385,7 +385,8 @@ function validateState(s){
 }
 // Public project settings. Database RLS is the security boundary.
 const CLOUD={url:'https://xgmxbqrqorbjymhrntyw.supabase.co',key:'sb_publishable_t5HHYim2KlTNHdBKgVwSSA_UpT9SwDC',admin:'aab247e4-564c-4202-933e-8ddc6b35742f'};
-const DEMO_MODE=new URLSearchParams(location.search).get('demo')==='1';
+let DEMO_MODE=false;
+if(new URLSearchParams(location.search).get('demo')==='1'){const clean=new URL(location.href);clean.searchParams.delete('demo');clean.hash='setup';history.replaceState(null,'',clean)}
 let cloudSession=null,cloudReady=false,cloudBusy=false,cloudPending=null,cloudRevision=0,cloudError='',cloudRefresh=null,cloudConflict=false;
 const previousLocal=structuredClone(state);state=fresh();
 const isAdmin=()=>cloudReady&&cloudSession?.user?.id===CLOUD.admin;
@@ -405,7 +406,7 @@ window.addEventListener('online',()=>{if(cloudPending){cloudError='';saveCloud()
 if(DEMO_MODE){state=demoTournament(previousLocal);stage='ko'}
 setTimeout(()=>loadCloud(true),0);setInterval(()=>{if(!document.hidden)loadCloud()},5000);
 
-const demoLink=document.createElement('a');demoLink.className='pill teal';demoLink.href=location.pathname+'?demo=1#schedule';demoLink.target='_blank';demoLink.rel='noopener';demoLink.textContent='K.-o.-Demo';$('.header-tools').prepend(demoLink);
+const demoLink=document.createElement('a');demoLink.className='pill teal';demoLink.href='#setup';demoLink.hidden=true;demoLink.onclick=e=>{e.preventDefault();loadDemo()};demoLink.textContent='K.-o.-Demo';$('.header-tools').prepend(demoLink);
 $('#brand-icon').innerHTML=icon('cup');$('#menu-toggle').innerHTML=icon('more');document.querySelector('[data-nav="schedule"]').innerHTML=icon('schedule')+'Spielplan';document.querySelector('[data-nav="tables"]').innerHTML=icon('table')+'Tabelle';document.querySelector('[data-nav="awards"]').innerHTML=icon('cup')+'Siegerehrung';document.querySelector('[data-nav="setup"]').innerHTML=icon('settings')+'Admin / Setup';
 $('#menu-toggle').onclick=()=>{const open=$('#tools-menu').classList.toggle('hidden');$('#menu-toggle').setAttribute('aria-expanded',String(!open))};document.addEventListener('click',e=>{if(!e.target.closest('.menu-wrap')){$('#tools-menu').classList.add('hidden');$('#menu-toggle').setAttribute('aria-expanded','false')}});document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#tools-menu').classList.add('hidden');$('#menu-toggle').setAttribute('aria-expanded','false')}});
 document.querySelector('[data-action="export"]').innerHTML=icon('download')+'Backup exportieren';document.querySelector('[data-action="import"]').innerHTML=icon('upload')+'Backup importieren';document.querySelector('[data-action="reset"]').innerHTML=icon('reset')+'Neues Turnier';document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{$('#tools-menu').classList.add('hidden');$('#menu-toggle').setAttribute('aria-expanded','false');if(b.dataset.action==='export')exportBackup();if(b.dataset.action==='import')$('#import-file').click();if(b.dataset.action==='reset'){if(!confirm('Neues Turnier anlegen? Dein aktueller Stand wird auf diesem Gerät gelöscht. Exportiere bei Bedarf vorher ein Backup.'))return;state=fresh();persist();stage='group';filter='all';status='all';go('setup')}});
@@ -514,6 +515,10 @@ function shotLobby(){
 const renderBeforeShot=render;
 render=function(){if(view==='shot'){if(!$('#shot-pad'))shotLobby();else footerRender();return}if(shotCleanup)shotCleanup();renderBeforeShot()};
 const shotNav=document.createElement('a');shotNav.href='#shot';shotNav.dataset.nav='shot';shotNav.textContent='Shot auf Jasper';document.querySelector('.nav [data-nav="setup"]').before(shotNav);
+renderRoute();
+</script><script>
+const renderBeforeAdminDemo=render;
+render=function(){demoLink.hidden=!isAdmin()||DEMO_MODE;renderBeforeAdminDemo();const demoButton=$('#demo');if(demoButton)demoButton.hidden=!isAdmin();};
 renderRoute();
 </script></body>
 </html>
